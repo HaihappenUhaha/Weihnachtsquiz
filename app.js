@@ -135,16 +135,16 @@ function accept(c){
    bound=id;if(c.relay)c.bound=true;const old=connections.get(id);connections.set(id,c);if(old&&old!==c)old.close();
    if(players.has(id)){players.get(id).connected=true}else players.set(id,player(name,id));
    publish();
-  }else if(msg.type==="sync"&&bound&&connections.get(bound)===c){publish(bound)}else if(msg.type==="answer"&&bound&&connections.get(bound)===c){acceptAnswer(bound,msg.index,msg.choice)}
+  }else if(msg.type==="sync"&&bound&&connections.get(bound)===c){publish(bound)}else if(msg.type==="answer"&&bound&&connections.get(bound)===c){acceptAnswer(bound,msg.index,msg.choice,msg.request)}
  });
 }
 function snapshot(id){
  const p=players.get(id), q=deck[state.index], revealed=state.phase==="reveal";
  return {type:"state",phase:state.phase,index:state.index,remaining:remaining(),count:players.size,
  question:q?{category:q.category,question:q.question,options:q.options,...(revealed?{correct:q.correct,explanation:q.explanation}:{} )}:null,
- me:p?{name:p.name,score:revealed||state.phase==="finished"?p.score:p.score-(p.answerIndex===state.index?p.points:0),correctCount:p.correctCount-Number(!revealed&&state.phase==="question"&&p.answerIndex===state.index&&p.points>0),answered:p.answerIndex===state.index,choice:p.answerIndex===state.index?p.choice:null,points:revealed&&p.answerIndex===state.index?p.points:0}:null,
+ me:p?{name:p.name,score:p.score,correctCount:p.correctCount,request:p.request,answered:p.answerIndex===state.index,choice:p.answerIndex===state.index?p.choice:null,points:revealed&&p.answerIndex===state.index?p.points:0}:null,
  votes:revealed?q.options.map((_,i)=>[...players.values()].filter(p=>p.answerIndex===state.index&&p.choice===i).length):null,
- ranking:state.phase==="finished"?ranking().map(x=>({name:x.name,score:x.score,correctCount:x.correctCount,me:x.id===id})):null};
+ ranking:state.phase==="finished"||checkpoint(state)?ranking().map(x=>({name:x.name,score:x.score,correctCount:x.correctCount,me:x.id===id})):null};
 }
 function publish(onlyId){
   if(role!=="host")return;
@@ -155,9 +155,43 @@ function publish(onlyId){
   renderHost();
 }
 function remaining(){return state.phase==="question"?Math.min(30,Math.max(0,30-(Date.now()-state.started)/1000)):0}
-function acceptAnswer(id,index,choice){
- const p=players.get(id);if(state.phase!=="question"||!p||index!==state.index||p.answerIndex===index||!Number.isInteger(choice)||choice<0||choice>3)return;
- p.answerIndex=index;p.choice=choice;p.points=choice===deck[index].correct?100+Math.round(remaining()/30*50):0;p.score+=p.points;if(p.points)p.correctCount++;publish(id);
+function acceptAnswer(id,index,choice,request=null){
+  const p=players.get(id);
+  if(state.phase!=="question" || !p || index!==state.index ||
+     !Number.isInteger(choice) || choice<0 || choice>3) return;
+  // Repeated clicks on the same option leave its original timestamp intact.
+  if(p.answerIndex!==index || p.choice!==choice){
+    p.answerIndex=index;
+    p.choice=choice;
+    p.bonus=Math.round(remaining()/30*50);
+  }
+  p.request=typeof request==="string" ? request.slice(0,64) : null;
+  publish(id);
+}
+function closeRound(){
+  if(role!=="host" || state.phase!=="question" || $("close").disabled) return;
+  state.phase="reveal";
+  botTimers.forEach(clearTimeout);
+  // Only the last choice accepted by the host counts, once per round.
+  for(const p of players.values()){
+    const right=p.answerIndex===state.index && p.choice===deck[state.index].correct;
+    p.points=right ? 100+p.bonus : 0;
+    p.score+=p.points;
+    if(right) p.correctCount++;
+  }
+  publish();
+}
+function checkpoint(s){
+  const n=s.index+1;
+  return s.phase==="reveal" && n%5===0 && n<QUESTIONS.length;
+}
+function showStandings(s,list){
+  const visible=checkpoint(s);
+  show("standings",visible);
+  if(!visible)return;
+  txt("standingTitle","Zwischenstand nach "+(s.index+1)+" Fragen");
+  renderRows($("standingRows"),list,s.index+1);
+  show("standingWait",role==="guest");
 }
 function remove(id){const c=connections.get(id);connections.delete(id);players.delete(id);if(c&&c.open){try{c.send({type:"reject",reason:"Du wurdest aus dem Raum entfernt."})}catch(e){}setTimeout(()=>c.close(),300)}publish()}
 function chips(container,game=false){const el=$(container);el.replaceChildren();if(!players.size){const p=document.createElement("p");p.textContent="Noch keine Spieler. Lass deine Gäste den QR-Code scannen!";el.append(p)}for(const p of players.values()){const line=document.createElement("div");line.className="player";const label=document.createElement("span");label.textContent=(game&&p.answerIndex===state.index?"✅ ":!p.connected?"🔴 ":p.bot?"🤖 ":"🎄 ")+p.name;line.append(label);if(!(demo&&p.id==="demo-me")){const b=document.createElement("button");b.className="remove";b.textContent="×";b.title=p.name+" entfernen";b.setAttribute("aria-label",b.title);b.onclick=()=>remove(p.id);line.append(b)}el.append(line)}}
@@ -168,19 +202,21 @@ function renderHost(){
  if(state.phase==="finished"){renderResults(ranking().map(p=>({...p,me:demo&&p.id==="demo-me"})));return}
  const q=deck[state.index], reveal=state.phase==="reveal",votes=q.options.map((_,i)=>[...players.values()].filter(p=>p.answerIndex===state.index&&p.choice===i).length);
  view("game");$("game").classList.toggle("demo",demo);show("phone",demo);show("hostControls");show("playerFeedback",false);
- renderQuestion(q,state.index,reveal,null,votes,true);chips("gamePlayers",true);
+ renderQuestion(q,state.index,reveal,null,votes,true);
+ showStandings(state,checkpoint(state)?ranking().map(p=>({...p,me:demo&&p.id==="demo-me"})):null);
+ chips("gamePlayers",true);
  const n=[...players.values()].filter(p=>p.answerIndex===state.index).length;
- txt("answered",n+" / "+players.size+" geantwortet");show("close",!reveal);show("next",reveal);txt("next",state.index===deck.length-1?"Siegerehrung starten 🏆":"Nächste Frage →");
- if(demo){const me=players.get("demo-me");txt("demoScore",me.score+" Pkt.");txt("demoQuestion",q.question);renderOptions("demoOptions",q,reveal,me.answerIndex===state.index?me.choice:null,false,null,i=>acceptAnswer(me.id,state.index,i));show("demoFeedback",reveal||me.answerIndex===state.index);txt("demoFeedback",reveal?(me.answerIndex===state.index?(me.points?"🎉 Richtig! +"+me.points+" Punkte":"❌ Leider daneben!"):"Keine Antwort"):"✅ Antwort gespeichert")}
+ txt("answered",n+" / "+players.size+" geantwortet");show("close",!reveal);show("next",reveal);txt("next",state.index===deck.length-1?"Siegerehrung starten 🏆":checkpoint(state)?"Weiter zu Frage "+(state.index+2)+" →":"Nächste Frage →");
+ if(demo){const me=players.get("demo-me");txt("demoScore",me.score+" Pkt.");txt("demoQuestion",q.question);renderOptions("demoOptions",q,reveal,me.answerIndex===state.index?me.choice:null,false,null,i=>acceptAnswer(me.id,state.index,i));show("demoFeedback",reveal||me.answerIndex===state.index);txt("demoFeedback",reveal?(me.answerIndex===state.index?(me.points?"🎉 Richtig! +"+me.points+" Punkte":"❌ Leider daneben!"):"Keine Antwort"):"✅ Antwort gespeichert. Du kannst noch wechseln.")}
  tick();
 }
 function startQuestion(index){
- state={phase:"question",index,started:Date.now()};botTimers.forEach(clearTimeout);botTimers=[];
+ state={phase:"question",index,started:Date.now()};window.scrollTo?.(0,0);botTimers.forEach(clearTimeout);botTimers=[];
  if(demo)for(const p of players.values())if(p.bot){botTimers.push(setTimeout(()=>{const q=deck[index];const wrong=[0,1,2,3].filter(i=>i!==q.correct);acceptAnswer(p.id,index,Math.random()<.6?q.correct:wrong[Math.floor(Math.random()*3)])},3000+Math.random()*12000))}
  publish();
 }
 $("start").onclick=()=>{if(role==="host"&&state.phase==="lobby"&&[...players.values()].some(p=>p.connected))startQuestion(0)};
-$("close").onclick=()=>{if(role==="host"&&state.phase==="question"&&!$("close").disabled){state.phase="reveal";botTimers.forEach(clearTimeout);publish()}};
+$("close").onclick=closeRound;
 $("next").onclick=()=>{if(role==="host"&&state.phase==="reveal"){if(state.index+1<deck.length)startQuestion(state.index+1);else{state.phase="finished";publish()}}};
 $("demo").onclick=()=>{if(role)cleanup();role="host";demo=true;code="DEMO";deck=makeDeck();for(const [id,name,bot] of [["demo-me","Du (Testspieler) 🎅",false],["bot-1","Rudolf 🦌",true],["bot-2","Tante Erna 🍪",true],["bot-3","Der Grinch 😈",true]])players.set(id,player(name,id,bot));badge("");showHostLobby()};
 function saveSession(){try{sessionStorage.setItem("xmasquiz_session_v1",JSON.stringify({code,identity}))}catch(e){}}
@@ -243,6 +279,7 @@ function connectGuest(reconnect){
       }
       if(msg.type!=="state" || !msg.me)return;
       if(!answered){
+        answerPending=null;
         answered=true;
         clearTimeout(deadline);
         joined=true;
@@ -322,20 +359,37 @@ function connectGuest(reconnect){
 }
 let guestState=null,guestUntil=0;
 function renderGuest(s){
+ if(s.phase==="question" && guestState?.index!==s.index)window.scrollTo?.(0,0);
  if(s!==guestState)guestUntil=Date.now()+s.remaining*1000;guestState=s;
- if(answerPending!==null&&(s.index!==answerPending.index||s.me.answered||s.phase!=="question"))answerPending=null;
+ if(answerPending!==null&&(s.index!==answerPending.index||s.me.request===answerPending.request||s.phase!=="question"))answerPending=null;
  if(s.phase==="lobby"){view("waiting");txt("welcome","Willkommen, "+s.me.name+"!");txt("waitingCount",s.count+" Spieler in der Lobby");return}
  if(s.phase==="finished"){renderResults(s.ranking);return}
  view("game");$("game").classList.remove("demo");show("phone",false);show("hostControls",false);const reveal=s.phase==="reveal";
- renderQuestion(s.question,s.index,reveal,s.me.answered?s.me.choice:answerPending?.choice,s.votes,false);
+ renderQuestion(s.question,s.index,reveal,answerPending?.choice ?? s.me.choice,s.votes,false);
+ showStandings(s,s.ranking);
  show("playerFeedback",reveal||s.me.answered||!!answerPending);
- txt("playerFeedback",reveal?(s.me.answered?(s.me.points?"🎉 Richtig! +"+s.me.points+" Punkte":"❌ Leider daneben!"):"⏳ Keine Antwort abgegeben")+" · "+s.me.score+" Punkte":s.me.answered?"✅ Antwort gespeichert – warte auf den Quizmaster.":"Antwort wird übertragen…");
+ txt("playerFeedback",reveal?(s.me.answered?(s.me.points?"🎉 Richtig! +"+s.me.points+" Punkte":"❌ Leider daneben!"):"⏳ Keine Antwort abgegeben")+" · "+s.me.score+" Punkte":answerPending?"Antwort wird übertragen…":"✅ Antwort "+letters[s.me.choice]+" gespeichert. Du kannst bis zur Auflösung wechseln.");
  tick();
 }
-function answerGuest(choice){if(!guestState||guestState.phase!=="question"||guestState.me.answered||answerPending)return;if(!conn||!conn.open){toast("Verbindung noch nicht hergestellt. Bitte kurz warten.");return}const index=guestState.index;answerPending={index,choice};conn.send({type:"answer",index,choice});renderGuest(guestState);setTimeout(()=>{if(answerPending?.index===index){answerPending=null;renderGuest(guestState);toast("Antwort nicht bestätigt. Bitte erneut versuchen.")}},3000)}
+function answerGuest(choice){
+  if(guestState?.phase!=="question" || (answerPending?.choice ?? guestState.me.choice)===choice)return;
+  if(!conn?.open){toast("Verbindung noch nicht hergestellt. Bitte kurz warten.");return}
+  const pending={index:guestState.index,choice,request:uuid()};
+  answerPending=pending;
+  conn.send({type:"answer",...pending});
+  renderGuest(guestState);
+  setTimeout(()=>{
+    if(answerPending!==pending)return;
+    answerPending=null;
+    renderGuest(guestState);
+    if(conn?.open)conn.send({type:"sync"});
+    toast("Antwort nicht bestätigt. Bitte Auswahl prüfen.");
+  },4000);
+}
 function renderQuestion(q,index,reveal,choice,votes,host){if(!q)return;txt("number","Frage "+(index+1)+" / "+QUESTIONS.length);txt("category",q.category);txt("question",q.question);renderOptions("options",q,reveal,choice,host,votes,answerGuest);show("fact",reveal);if(reveal)txt("explanation",q.explanation)}
-function renderOptions(id,q,reveal,choice,host,votes,action){const el=$(id);el.replaceChildren();q.options.forEach((value,i)=>{const b=document.createElement("button");b.className="option";b.disabled=host||reveal||choice!=null;
- if(reveal)b.classList.add(i===q.correct?"correct":i===choice?"wrong":"dim");else if(choice!=null)b.classList.add(i===choice?"selected":"dim");
+function renderOptions(id,q,reveal,choice,host,votes,action){const el=$(id);el.replaceChildren();q.options.forEach((value,i)=>{const b=document.createElement("button");b.className="option";b.disabled=host||reveal;
+ if(!host&&!reveal)b.setAttribute("aria-pressed",String(i===choice));
+ if(reveal)b.classList.add(i===q.correct?"correct":i===choice?"wrong":"dim");else if(choice!=null){if(i===choice)b.classList.add("selected")};
  const l=document.createElement("b");l.textContent=letters[i];const t=document.createElement("span");t.textContent=value;b.append(l,t);if(reveal&&votes){const v=document.createElement("em");v.textContent=votes[i]+"×";b.append(v)}b.onclick=()=>action(i);el.append(b)})}
 function tick(){
  if($("game").hidden)return;const phase=role==="host"?state.phase:guestState?.phase;
@@ -349,7 +403,11 @@ function renderResults(list){
  view("results");const me=list.findIndex(p=>p.me);show("personal",me>=0);if(me>=0)txt("personal","Dein Ergebnis: Platz "+(me+1)+" · "+list[me].score+" Punkte");
  const pod=$("podium"),rank=$("ranking");pod.replaceChildren();rank.replaceChildren();
  for(const i of [1,0,2]){const p=list[i];if(!p)continue;const c=document.createElement("article");c.className="card"+(i===0?" winner":"");const h=document.createElement("h2");h.textContent=["🥇","🥈","🥉"][i]+" "+p.name;const v=document.createElement("strong");v.textContent=p.score+" Punkte";c.append(h,v);pod.append(c)}
- list.forEach((p,i)=>{const row=document.createElement("div");row.className="rankrow";const a=document.createElement("span");a.textContent=(i+1)+". "+p.name+(p.me?" (Du)":"")+" · "+p.correctCount+"/"+QUESTIONS.length+" richtig";const b=document.createElement("strong");b.textContent=p.score+" Pkt.";row.append(a,b);rank.append(row)})
+ renderRows(rank,list,QUESTIONS.length);
+}
+function renderRows(rank,list,total){
+ rank.replaceChildren();
+ list.forEach((p,i)=>{const row=document.createElement("div");row.className="rankrow";const a=document.createElement("span");a.textContent=(i+1)+". "+p.name+(p.me?" (Du)":"")+" · "+p.correctCount+"/"+total+" richtig";const b=document.createElement("strong");b.textContent=p.score+" Pkt.";row.append(a,b);rank.append(row)})
 }
 (function init(){
  const c=new URLSearchParams(location.search).get("room");if(c&&/^[a-z0-9]{4}$/i.test(c)){code=c.toUpperCase();$("code").value=code;view("join");const old=readSession();if(old?.code===code&&old.identity?.id&&old.identity?.name){identity=old.identity;$("name").value=identity.name;role="guest";joined=false;connectGuest(false)}else $("name").focus()}
