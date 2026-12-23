@@ -13,6 +13,7 @@ function urlForRoom(){const u=new URL(location.href);u.search="";u.hash="";u.sea
 function makeDeck(){return QUESTIONS.map(([category,question,options,correct,explanation])=>{const order=[0,1,2,3];for(let i=3;i>0;i--){const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1);[order[i],order[j]]=[order[j],order[i]]}return {category,question,options:order.map(i=>options[i]),correct:order.indexOf(correct),explanation}})}
 function player(name,id,bot=false){return {id,name,bot,connected:true,score:0,correctCount:0,correctMs:0,choiceMs:0,answerIndex:-1,choice:null,points:0}}
 function cleanup(){
+  stopFilm();guestState=null;
   attempt++;stopNetwork();clearTimeout(retry);clearTimeout(deadline);botTimers.forEach(clearTimeout);botTimers=[];role=null;joined=false;answerPending=null;const old=peer;peer=null;conn=null;connections.clear();if(old)old.destroy();players.clear();demo=false;code="";identity=null;state={phase:"lobby",index:0};if(wake){wake.release().catch(()=>{});wake=null}try{sessionStorage.removeItem("xmasquiz_session_v1")}catch(e){}history.replaceState(null,"",location.pathname);badge("");$("create").disabled=false;txt("create","Quizmaster starten");$("joinSubmit").disabled=false;txt("joinSubmit","Mitspielen 🎄");view("home");
 }
 $("homeButton").onclick=()=>{if(!role||confirm("Quiz verlassen?"))cleanup()};
@@ -127,6 +128,10 @@ function accept(c){
  c.on("close",lost);c.on("error",lost);
  c.on("data",msg=>{
   if(role!=="host"||demo||!msg||typeof msg!=="object")return;
+  if(msg.type==="clock" && bound && connections.get(bound)===c && Number.isFinite(msg.sent)){
+   c.send({type:"clock",sent:msg.sent,host:Date.now()});
+   return;
+  }
   if(msg.type==="join"&&!bound){
    const id=typeof msg.id==="string"&&/^[a-zA-Z0-9-]{16,80}$/.test(msg.id)?msg.id:null;
    const name=typeof msg.name==="string"?msg.name.trim().slice(0,22):"";
@@ -141,7 +146,8 @@ function accept(c){
 function snapshot(id){
  const p=players.get(id), q=deck[state.index], revealed=state.phase==="reveal";
  return {type:"state",phase:state.phase,index:state.index,remaining:remaining(),count:players.size,
- question:q?{category:q.category,question:q.question,options:q.options,...(revealed?{correct:q.correct,explanation:q.explanation}:{} )}:null,
+ film:state.phase==="film"?{id:state.film,start:state.started,now:Date.now()}:null,
+ question:q&&state.phase!=="film"?{category:q.category,question:q.question,options:q.options,...(revealed?{correct:q.correct,explanation:q.explanation}:{} )}:null,
  me:p?{name:p.name,score:p.score,correctCount:p.correctCount,request:p.request,answered:p.answerIndex===state.index,choice:p.answerIndex===state.index?p.choice:null,points:revealed&&p.answerIndex===state.index?p.points:0}:null,
  votes:revealed?q.options.map((_,i)=>[...players.values()].filter(p=>p.answerIndex===state.index&&p.choice===i).length):null,
  ranking:state.phase==="finished"||checkpoint(state)?ranking().map(x=>({name:x.name,score:x.score,correctCount:x.correctCount,correctMs:x.correctMs,place:x.place,me:x.id===id})):null};
@@ -185,8 +191,7 @@ function closeRound(){
   publish();
 }
 function checkpoint(s){
-  const n=s.index+1;
-  return s.phase==="reveal" && n%5===0 && n<QUESTIONS.length;
+  return s.phase==="reveal" && s.index===14;
 }
 function showStandings(s,list){
   const visible=checkpoint(s);
@@ -209,6 +214,9 @@ function ranking(){
 }
 function renderHost(){
  if(role!=="host")return;
+ if(state.phase==="film"){screenFilm(state.film,state.started);return}
+ stopFilm();
+ prepareFilm(state.phase);
  if(state.phase==="lobby"){view("lobby");txt("count",players.size+" Spieler");chips("players");$("start").disabled=![...players.values()].some(p=>p.connected);return}
  if(state.phase==="finished"){renderResults(ranking().map(p=>({...p,me:demo&&p.id==="demo-me"})));return}
  const q=deck[state.index], reveal=state.phase==="reveal",votes=q.options.map((_,i)=>[...players.values()].filter(p=>p.answerIndex===state.index&&p.choice===i).length);
@@ -217,7 +225,7 @@ function renderHost(){
  showStandings(state,checkpoint(state)?ranking().map(p=>({...p,me:demo&&p.id==="demo-me"})):null);
  chips("gamePlayers",true);
  const n=[...players.values()].filter(p=>p.answerIndex===state.index).length;
- txt("answered",n+" / "+players.size+" geantwortet");show("close",!reveal);show("next",reveal);txt("next",state.index===deck.length-1?"Siegerehrung starten 🏆":checkpoint(state)?"Weiter zu Frage "+(state.index+2)+" →":"Nächste Frage →");
+ txt("answered",n+" / "+players.size+" geantwortet");show("close",!reveal);show("next",reveal);txt("next",state.index===deck.length-1?"Finalvideo starten 🎬":checkpoint(state)?"Weiter zu Frage "+(state.index+2)+" →":"Nächste Frage →");
  if(demo){const me=players.get("demo-me");txt("demoScore",me.score+" Pkt.");txt("demoQuestion",q.question);renderOptions("demoOptions",q,reveal,me.answerIndex===state.index?me.choice:null,false,null,i=>acceptAnswer(me.id,state.index,i));show("demoFeedback",reveal||me.answerIndex===state.index);txt("demoFeedback",reveal?(me.answerIndex===state.index?(me.points?"🎉 Richtig! +"+me.points+" Punkte":"❌ Leider daneben!"):"Keine Antwort"):"✅ Antwort gespeichert. Du kannst noch wechseln.")}
  tick();
 }
@@ -226,9 +234,9 @@ function startQuestion(index){
  if(demo)for(const p of players.values())if(p.bot){botTimers.push(setTimeout(()=>{const q=deck[index];const wrong=[0,1,2,3].filter(i=>i!==q.correct);acceptAnswer(p.id,index,Math.random()<.6?q.correct:wrong[Math.floor(Math.random()*3)])},3000+Math.random()*12000))}
  publish();
 }
-$("start").onclick=()=>{if(role==="host"&&state.phase==="lobby"&&[...players.values()].some(p=>p.connected))startQuestion(0)};
+$("start").onclick=()=>{if(role==="host"&&state.phase==="lobby"&&[...players.values()].some(p=>p.connected))startFilm("intro")};
 $("close").onclick=closeRound;
-$("next").onclick=()=>{if(role==="host"&&state.phase==="reveal"){if(state.index+1<deck.length)startQuestion(state.index+1);else{state.phase="finished";publish()}}};
+$("next").onclick=()=>{if(role==="host"&&state.phase==="reveal"){if(state.index+1<deck.length)startQuestion(state.index+1);else startFilm("finale")}};
 $("demo").onclick=()=>{if(role)cleanup();role="host";demo=true;code="DEMO";deck=makeDeck();for(const [id,name,bot] of [["demo-me","Du (Testspieler) 🎅",false],["bot-1","Rudolf 🦌",true],["bot-2","Tante Erna 🍪",true],["bot-3","Der Grinch 😈",true]])players.set(id,player(name,id,bot));badge("");showHostLobby()};
 function saveSession(){try{sessionStorage.setItem("xmasquiz_session_v1",JSON.stringify({code,identity}))}catch(e){}}
 function readSession(){try{return JSON.parse(sessionStorage.getItem("xmasquiz_session_v1"))}catch(e){return null}}
@@ -282,6 +290,7 @@ function connectGuest(reconnect){
     c.on("error",()=>{if(active() && conn===c)fail("Verbindungsfehler beim Beitritt.")});
     c.on("data",msg=>{
       if(!active() || conn!==c || !msg)return;
+      if(msg.type==="clock"){syncFilm(msg);return}
       if(msg.type==="reject"){
         cleanup();
         view("join");
@@ -373,6 +382,12 @@ function renderGuest(s){
  if(s.phase==="question" && guestState?.index!==s.index)window.scrollTo?.(0,0);
  if(s!==guestState)guestUntil=Date.now()+s.remaining*1000;guestState=s;
  if(answerPending!==null&&(s.index!==answerPending.index||s.me.request===answerPending.request||s.phase!=="question"))answerPending=null;
+ if(s.phase==="film"){
+   screenFilm(s.film.id,Date.now()+s.film.start-s.film.now);
+   return;
+ }
+ stopFilm();
+ prepareFilm(s.phase);
  if(s.phase==="lobby"){view("waiting");txt("welcome","Willkommen, "+s.me.name+"!");txt("waitingCount",s.count+" Spieler in der Lobby");return}
  if(s.phase==="finished"){renderResults(s.ranking);return}
  view("game");$("game").classList.remove("demo");show("phone",false);show("hostControls",false);const reveal=s.phase==="reveal";
@@ -448,6 +463,143 @@ function renderRows(rank,list,total){
    rank.append(row);
  });
 }
+// The host owns the timeline. Media events on one phone cannot advance the room.
+const FILM_MS=10030, LEAD_MS=1800;
+let film=null;
+function prepareFilm(phase){
+  const v=phase==="lobby" ? $("intro") : phase==="question" ? $("finale") : null;
+  if(v && v.preload==="none"){
+    v.preload="auto";
+    v.load();
+  }
+}
+function startFilm(id){
+  const next={phase:"film",film:id,index:state.index,started:Date.now()+LEAD_MS};
+  state=next;
+  publish();
+  // Allow the final frame to finish, even if a device started slightly late.
+  const finish=()=>{
+    if(role!=="host" || state!==next)return;
+    const left=next.started+FILM_MS+350-Date.now();
+    if(left>0){setTimeout(finish,left);return}
+    if(id==="intro")startQuestion(0);
+    else{state={phase:"finished",index:next.index};publish()}
+  };
+  finish();
+}
+function stopFilm(){
+  if(!film)return;
+  const {video,tick,probe}=film;
+  film=null;
+  clearInterval(tick);
+  clearInterval(probe);
+  video.pause();
+  video.muted=true;
+  video.hidden=true;
+  show("cinema",false);
+}
+function askClock(){
+  if(role==="guest" && conn?.open)conn.send({type:"clock",sent:Date.now()});
+}
+function syncFilm(msg){
+  if(!film || role!=="guest" || guestState?.phase!=="film")return;
+  const now=Date.now(),rtt=now-msg.sent;
+  if(!Number.isFinite(rtt)||!Number.isFinite(msg.host)||rtt<0||rtt>=film.best)return;
+  // Midpoint estimate avoids depending on the phones' local clock settings.
+  film.best=rtt;
+  film.start=guestState.film.start-msg.host+now-rtt/2;
+}
+function screenFilm(id,start){
+  if(id!=="intro" && id!=="finale")return;
+  if(film?.id===id){
+    if(role==="guest"){film.start=start;film.best=Infinity;askClock()}
+    return;
+  }
+  stopFilm();
+  view("cinema");
+  const v=$(id);
+  const f=film={id,start,video:v,best:Infinity,pending:false,blocked:false,lastSync:0};
+  v.hidden=false;
+  v.muted=true;
+  if(v.error || v.preload==="none"){v.preload="auto";v.load()}
+  if(v.readyState)v.currentTime=0;
+  txt("filmSound","Ton einschalten");
+  show("filmPlay",false);
+  show("filmSound");
+  if(role==="guest"){
+    askClock();
+    let samples=1;
+    f.probe=setInterval(()=>{
+      if(++samples>=3)clearInterval(f.probe);
+      askClock();
+    },400);
+  }
+  f.tick=setInterval(followFilm,100);
+  followFilm();
+}
+function playFilm(f){
+  f.pending=true;
+  const v=f.video;
+  v.play().catch(()=>{
+    if(film!==f)return;
+    f.blocked=true;
+    show("filmPlay");
+  }).finally(()=>{f.pending=false});
+}
+function followFilm(){
+  const f=film;
+  if(!f)return;
+  const now=Date.now(),elapsed=now-f.start,v=f.video;
+  const next=f.id==="intro"?"Frage 1":"Die Siegerehrung";
+  if(elapsed>=FILM_MS){
+    v.pause();
+    show("filmPlay",false);
+    show("filmSound",false);
+    txt("filmMessage",next+" beginnt gleich …");
+    if(role==="guest" && conn?.open && elapsed>FILM_MS+1500 && now-f.lastSync>2000){
+      f.lastSync=now;
+      conn.send({type:"sync"});
+    }
+    return;
+  }
+  if(v.error){
+    txt("filmMessage","Video konnte nicht geladen werden. "+next+" beginnt gleich …");
+    show("filmSound",false);
+    show("filmPlay",false);
+    return;
+  }
+  if(elapsed<0){
+    txt("filmMessage",(f.id==="intro"?"Weihnachtsquiz":"Finale")+" · Start in "+Math.ceil(-elapsed/1000)+" …");
+    return;
+  }
+  txt("filmMessage",f.blocked?"Zum Abspielen bitte tippen":v.readyState<2?"Video lädt …":"");
+  if(f.blocked || v.ended)return;
+  if(v.readyState>=1 && !v.seeking && Math.abs(v.currentTime-elapsed/1000)>.28){
+    v.currentTime=elapsed/1000;
+  }
+  if(v.paused && !f.pending && !document.hidden)playFilm(f);
+}
+$("filmPlay").onclick=()=>{
+  if(!film)return;
+  film.blocked=false;
+  show("filmPlay",false);
+  followFilm();
+};
+$("filmSound").onclick=()=>{
+  if(!film)return;
+  const v=film.video;
+  v.muted=!v.muted;
+  txt("filmSound",v.muted?"Ton einschalten":"Ton ausschalten");
+  if(film.blocked)$("filmPlay").onclick();
+};
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden && film){
+    film.best=Infinity;
+    askClock();
+    followFilm();
+  }
+});
+
 (function init(){
  const c=new URLSearchParams(location.search).get("room");if(c&&/^[a-z0-9]{4}$/i.test(c)){code=c.toUpperCase();$("code").value=code;view("join");const old=readSession();if(old?.code===code&&old.identity?.id&&old.identity?.name){identity=old.identity;$("name").value=identity.name;role="guest";joined=false;connectGuest(false)}else $("name").focus()}
  const canvas=$("snow"),ctx=canvas.getContext("2d");if(!ctx||matchMedia("(prefers-reduced-motion: reduce)").matches)return;let flakes=[];function resize(){canvas.width=innerWidth;canvas.height=innerHeight;flakes=Array.from({length:Math.min(65,Math.floor(innerWidth/20))},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,r:Math.random()*2+1,s:.3+Math.random()*.7}))}resize();addEventListener("resize",resize);function snow(){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#fff9d980";for(const f of flakes){ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill();f.y=(f.y+f.s)%canvas.height;f.x=(f.x+.12)%canvas.width}requestAnimationFrame(snow)}snow();
