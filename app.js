@@ -9,28 +9,117 @@ const uuid=()=>crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandom
 function toast(message){txt("toast",message);show("toast");clearTimeout(toastTimer);toastTimer=setTimeout(()=>show("toast",false),4500)}
 function badge(s){txt("status",s);show("status",!!s);txt("roomBadge",demo?"🧪 DEMO":"Raum: "+code);show("roomBadge",!!code)}
 function roomCode(){const c="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";return Array.from(crypto.getRandomValues(new Uint8Array(4)),x=>c[x%c.length]).join("")}
-function urlForRoom(){const u=new URL(location.href);u.search="";u.hash="";u.searchParams.set("room",code);return u.href}
+function urlForRoom(){const u=new URL(location.href);u.search="";u.hash="";u.searchParams.set("room",code);if(keys)u.hash=keys.pub;return u.href}
 function makeDeck(){return QUESTIONS.map(([category,question,options,correct,explanation])=>{const order=[0,1,2,3];for(let i=3;i>0;i--){const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1);[order[i],order[j]]=[order[j],order[i]]}return {category,question,options:order.map(i=>options[i]),correct:order.indexOf(correct),explanation}})}
 function player(name,id,bot=false){return {id,name,bot,connected:true,score:0,correctCount:0,answerIndex:-1,choice:null,points:0}}
 function cleanup(){
-  attempt++;clearTimeout(retry);clearTimeout(deadline);botTimers.forEach(clearTimeout);botTimers=[];role=null;joined=false;answerPending=null;const old=peer;peer=null;conn=null;connections.clear();if(old)old.destroy();players.clear();demo=false;code="";identity=null;state={phase:"lobby",index:0};if(wake){wake.release().catch(()=>{});wake=null}try{sessionStorage.removeItem("xmasquiz_session_v1")}catch(e){}history.replaceState(null,"",location.pathname);badge("");$("create").disabled=false;txt("create","Quizmaster starten");$("joinSubmit").disabled=false;txt("joinSubmit","Mitspielen 🎄");view("home");
+  attempt++;stopNetwork();clearTimeout(retry);clearTimeout(deadline);botTimers.forEach(clearTimeout);botTimers=[];role=null;joined=false;answerPending=null;const old=peer;peer=null;conn=null;connections.clear();if(old)old.destroy();players.clear();demo=false;code="";identity=null;state={phase:"lobby",index:0};if(wake){wake.release().catch(()=>{});wake=null}try{sessionStorage.removeItem("xmasquiz_session_v1")}catch(e){}history.replaceState(null,"",location.pathname);badge("");$("create").disabled=false;txt("create","Quizmaster starten");$("joinSubmit").disabled=false;txt("joinSubmit","Mitspielen 🎄");view("home");
 }
 $("homeButton").onclick=()=>{if(!role||confirm("Quiz verlassen?"))cleanup()};
 $("again").onclick=cleanup;$("back").onclick=cleanup;$("joinGo").onclick=()=>{view("join");$("code").focus()};
 function wakeScreen(){if(role==="host"&&navigator.wakeLock&&!wake)navigator.wakeLock.request("screen").then(w=>{wake=w;w.addEventListener("release",()=>{if(wake===w)wake=null})}).catch(()=>{})}
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){wakeScreen();if(role==="guest"&&joined&&(!conn||!conn.open))connectGuest(true)}});
-function showHostLobby(){view("lobby");show("qrPanel",!demo);show("demoPanel",demo);if(!demo){txt("roomCode",code);const u=urlForRoom();$("joinLink").href=u;txt("joinLink",u);$("qr").replaceChildren();if(typeof QRCode!=="undefined"){new QRCode($("qr"),{text:u,width:220,height:220,colorDark:"#0b281c",colorLight:"#fff",correctLevel:QRCode.CorrectLevel.M})}else{txt("qr","QR-Code nicht verfügbar. Verwende den Link oder Raumcode.")}}renderHost()}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){wakeScreen();if(role==="guest"&&joined&&(!conn||!conn.open))connectGuest(true);else if(role==="guest"&&conn?.relay&&conn.open)conn.send({type:"sync"})}});
+function showHostLobby(){view("lobby");show("qrPanel",!demo);show("demoPanel",demo);if(!demo){txt("roomCode",code);const u=urlForRoom();$("joinLink").href=u;txt("joinLink",u);$("qr").replaceChildren();if(typeof QRCode!=="undefined"){new QRCode($("qr"),{text:u,width:246,height:246,colorDark:"#0b281c",colorLight:"#fff",correctLevel:QRCode.CorrectLevel.M})}else{txt("qr","QR-Code nicht verfügbar. Verwende den Link oder Raumcode.")}}renderHost()}
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText(urlForRoom());toast("Beitritts-Link kopiert!")}catch(e){prompt("Beitritts-Link kopieren:",urlForRoom())}};
-$("create").onclick=()=>{if(typeof Peer==="undefined"){toast("Verbindungsdienst konnte nicht geladen werden. Bitte Seite neu laden.");return}if(role)cleanup();role="host";demo=false;deck=makeDeck();code=roomCode();badge("Verbinde…");$("create").disabled=true;txt("create","Verbinde…");startHostPeer(0)};
-function startHostPeer(collisions){
- const generation=++attempt;let created=false;
- const p=new Peer(prefix+code,{debug:0});peer=p;
- const fail=message=>{if(generation!==attempt)return;cleanup();toast(message)};
- deadline=setTimeout(()=>{if(!created)fail("Verbindungsaufbau fehlgeschlagen. Prüfe das Internet und versuche es erneut.")},18000);
- p.on("open",()=>{if(generation!==attempt)return;clearTimeout(deadline);if(!created){created=true;badge("Verbunden ✅");showHostLobby();wakeScreen()}else badge("Verbunden ✅")});
- p.on("connection",c=>{if(generation===attempt)accept(c)});
- p.on("disconnected",()=>{if(generation!==attempt)return;badge("Signalserver getrennt – verbinde neu…");setTimeout(()=>{if(peer===p&&!p.destroyed&&p.disconnected)try{p.reconnect()}catch(e){}},1200)});
- p.on("error",err=>{if(generation!==attempt)return;if(!created&&err.type==="unavailable-id"&&collisions<4){clearTimeout(deadline);attempt++;p.destroy();code=roomCode();startHostPeer(collisions+1)}else if(!created)fail("Raum konnte nicht erstellt werden. "+(err.type||""));else{badge("Verbindungsproblem");toast("Signalserver-Verbindungsproblem. Lass den Quizmaster geöffnet.")}});
+let keys=null, relay=null, relayReady=false, signalReady=false;
+let relayTimer, signalTimer, guestTimer;
+function stopNetwork() {
+  clearTimeout(relayTimer);
+  clearTimeout(signalTimer);
+  clearTimeout(guestTimer);
+  const oldRelay = relay;
+  relay=null;
+  if (conn?.relay) conn.close();
+  oldRelay?.stop();
+  keys=null;
+  signalReady=relayReady=false;
+}
+$("create").onclick=()=>{
+  if(role) cleanup();
+  role="host";
+  demo=false;
+  deck=makeDeck();
+  code=roomCode();
+  $("create").disabled=true;
+  txt("create","Verbinde…");
+  startHostPeer(0);
+};
+function startHostPeer(collisions) {
+  const gen=++attempt;
+  let created=false;
+  keys=window.nacl && window.Paho && typeof QuizRelay!=="undefined" ? QuizRelay.createKeys() : null;
+  badge("Verbinde…");
+  function update(){
+    if (gen!==attempt) return;
+    if (signalReady || relayReady) {
+      if (!created) {
+        created=true;
+        clearTimeout(deadline);
+        showHostLobby();
+        wakeScreen();
+      }
+      badge(relayReady ? "Online · Vermittlung bereit" : "Online · Direktverbindung");
+    } else if (created) badge("Verbindung unterbrochen · neuer Versuch…");
+  }
+  deadline=setTimeout(()=>{
+    if (gen!==attempt || created) return;
+    cleanup();
+    toast("Kein Verbindungsdienst erreichbar. Prüfe dein Internet und lade die Seite neu.");
+  },20000);
+  function listen(server){
+    if (gen!==attempt || !keys) return;
+    try {
+      relay=QuizRelay.connect({room:code,keys,host:true,server,
+        ready(){relayReady=true;update();},
+        incoming(c){if(gen===attempt) accept(c);},
+        failed(){
+          if(gen!==attempt) return;
+          relayReady=false;
+          update();
+          relayTimer=setTimeout(()=>listen(1-server),server===0 ? 300 : 5000);
+        }
+      });
+    } catch (e){console.error(e);relayReady=false;update();}
+  }
+  function signal(){
+    if (gen!==attempt || !window.Peer) return;
+    let p;
+    try {p=new Peer(prefix+code,{debug:0});} catch {return;}
+    peer=p;
+    const valid=()=>gen===attempt && p===peer;
+    p.on("open",()=>{if(valid()){signalReady=true;update();}});
+    p.on("connection",c=>{if(valid())accept(c);});
+    p.on("disconnected",()=>{
+      if(!valid())return;
+      signalReady=false;
+      update();
+      clearTimeout(signalTimer);
+      signalTimer=setTimeout(()=>{
+        if (!valid()) return;
+        if(p.destroyed)signal();
+        else if(p.disconnected)try{p.reconnect();}catch{}
+      },2500);
+    });
+    p.on("error",err=>{
+      if(!valid())return;
+      if(err.type==="unavailable-id"){
+        if (!players.size && state.phase==="lobby" && collisions<4) {
+          attempt++;
+          clearTimeout(deadline);
+          stopNetwork();
+          peer=null;
+          p.destroy();
+          code=roomCode();
+          startHostPeer(collisions+1);
+        } else {
+          signalReady=false;
+          update();
+        }
+      }
+    });
+  }
+  listen(0);
+  signal();
 }
 function accept(c){
  let bound=null;
@@ -43,25 +132,32 @@ function accept(c){
    const name=typeof msg.name==="string"?msg.name.trim().slice(0,22):"";
    if(!id||!name)return;
    if(state.phase!=="lobby"&&!players.has(id)){c.send({type:"reject",reason:"Das Quiz hat bereits begonnen."});return}
-   bound=id;const old=connections.get(id);connections.set(id,c);if(old&&old!==c)old.close();
+   bound=id;if(c.relay)c.bound=true;const old=connections.get(id);connections.set(id,c);if(old&&old!==c)old.close();
    if(players.has(id)){players.get(id).connected=true}else players.set(id,player(name,id));
    publish();
-  }else if(msg.type==="answer"&&bound&&connections.get(bound)===c){acceptAnswer(bound,msg.index,msg.choice)}
+  }else if(msg.type==="sync"&&bound&&connections.get(bound)===c){publish(bound)}else if(msg.type==="answer"&&bound&&connections.get(bound)===c){acceptAnswer(bound,msg.index,msg.choice)}
  });
 }
 function snapshot(id){
  const p=players.get(id), q=deck[state.index], revealed=state.phase==="reveal";
  return {type:"state",phase:state.phase,index:state.index,remaining:remaining(),count:players.size,
  question:q?{category:q.category,question:q.question,options:q.options,...(revealed?{correct:q.correct,explanation:q.explanation}:{} )}:null,
- me:p?{name:p.name,score:revealed||state.phase==="finished"?p.score:p.score-(p.answerIndex===state.index?p.points:0),correctCount:p.correctCount,answered:p.answerIndex===state.index,choice:p.answerIndex===state.index?p.choice:null,points:revealed?p.points:0}:null,
+ me:p?{name:p.name,score:revealed||state.phase==="finished"?p.score:p.score-(p.answerIndex===state.index?p.points:0),correctCount:p.correctCount-Number(!revealed&&state.phase==="question"&&p.answerIndex===state.index&&p.points>0),answered:p.answerIndex===state.index,choice:p.answerIndex===state.index?p.choice:null,points:revealed&&p.answerIndex===state.index?p.points:0}:null,
  votes:revealed?q.options.map((_,i)=>[...players.values()].filter(p=>p.answerIndex===state.index&&p.choice===i).length):null,
  ranking:state.phase==="finished"?ranking().map(x=>({name:x.name,score:x.score,correctCount:x.correctCount,me:x.id===id})):null};
 }
-function publish(){if(role!=="host")return;for(const [id,c] of connections){if(c.open)try{c.send(snapshot(id))}catch(e){}}renderHost()}
+function publish(onlyId){
+  if(role!=="host")return;
+  for(const [id,c] of connections){
+    if(onlyId && onlyId!==id)continue;
+    if(c.open)try{c.send(snapshot(id))}catch{c.close();}
+  }
+  renderHost();
+}
 function remaining(){return state.phase==="question"?Math.min(30,Math.max(0,30-(Date.now()-state.started)/1000)):0}
 function acceptAnswer(id,index,choice){
  const p=players.get(id);if(state.phase!=="question"||!p||index!==state.index||p.answerIndex===index||!Number.isInteger(choice)||choice<0||choice>3)return;
- p.answerIndex=index;p.choice=choice;p.points=choice===deck[index].correct?100+Math.round(remaining()/30*50):0;p.score+=p.points;if(p.points)p.correctCount++;publish();
+ p.answerIndex=index;p.choice=choice;p.points=choice===deck[index].correct?100+Math.round(remaining()/30*50):0;p.score+=p.points;if(p.points)p.correctCount++;publish(id);
 }
 function remove(id){const c=connections.get(id);connections.delete(id);players.delete(id);if(c&&c.open){try{c.send({type:"reject",reason:"Du wurdest aus dem Raum entfernt."})}catch(e){}setTimeout(()=>c.close(),300)}publish()}
 function chips(container,game=false){const el=$(container);el.replaceChildren();if(!players.size){const p=document.createElement("p");p.textContent="Noch keine Spieler. Lass deine Gäste den QR-Code scannen!";el.append(p)}for(const p of players.values()){const line=document.createElement("div");line.className="player";const label=document.createElement("span");label.textContent=(game&&p.answerIndex===state.index?"✅ ":!p.connected?"🔴 ":p.bot?"🤖 ":"🎄 ")+p.name;line.append(label);if(!(demo&&p.id==="demo-me")){const b=document.createElement("button");b.className="remove";b.textContent="×";b.title=p.name+" entfernen";b.setAttribute("aria-label",b.title);b.onclick=()=>remove(p.id);line.append(b)}el.append(line)}}
@@ -89,27 +185,144 @@ $("next").onclick=()=>{if(role==="host"&&state.phase==="reveal"){if(state.index+
 $("demo").onclick=()=>{if(role)cleanup();role="host";demo=true;code="DEMO";deck=makeDeck();for(const [id,name,bot] of [["demo-me","Du (Testspieler) 🎅",false],["bot-1","Rudolf 🦌",true],["bot-2","Tante Erna 🍪",true],["bot-3","Der Grinch 😈",true]])players.set(id,player(name,id,bot));badge("");showHostLobby()};
 function saveSession(){try{sessionStorage.setItem("xmasquiz_session_v1",JSON.stringify({code,identity}))}catch(e){}}
 function readSession(){try{return JSON.parse(sessionStorage.getItem("xmasquiz_session_v1"))}catch(e){return null}}
-$("joinForm").onsubmit=e=>{e.preventDefault();const c=$("code").value.trim().toUpperCase(),name=$("name").value.trim();if(!/^[A-Z0-9]{4}$/.test(c)||!name)return;const saved=readSession();identity={id:saved?.code===c&&saved.identity?.name===name?saved.identity.id:uuid(),name};role="guest";code=c;joined=false;answerPending=null;connectGuest(false)};
+$("joinForm").onsubmit=e=>{e.preventDefault();const c=$("code").value.trim().toUpperCase(),name=$("name").value.trim();if(!/^[A-Z0-9]{4}$/.test(c)||!name)return;const saved=readSession();identity={id:saved?.code===c&&saved.identity?.name===name?saved.identity.id:uuid(),name};role="guest";code=c;joined=false;saveSession();answerPending=null;connectGuest(false)};
 function connectGuest(reconnect){
- if(role!=="guest")return;if(typeof Peer==="undefined"){txt("joinError","Verbindungsdienst nicht geladen. Bitte neu laden.");return}
- clearTimeout(retry);clearTimeout(deadline);const seq=++attempt;const old=peer;peer=null;conn=null;if(old)old.destroy();
- $("joinSubmit").disabled=true;txt("joinSubmit","Verbinde…");txt("joinError","");badge(reconnect?"Verbinde neu…":"Verbinde…");
- const p=new Peer({debug:0});peer=p;
- let received=false,failed=false;
- function fail(message){if(seq!==attempt||failed)return;failed=true;clearTimeout(deadline);badge("Nicht verbunden");if(joined){toast(message+" – neuer Versuch…");retry=setTimeout(()=>connectGuest(true),3000)}else{view("join");txt("joinError",message);$("joinSubmit").disabled=false;txt("joinSubmit","Mitspielen 🎄");attempt++;p.destroy();peer=null;conn=null}}
- deadline=setTimeout(()=>fail("Raum nicht erreichbar. Prüfe den Code und ob der Quizmaster geöffnet ist."),18000);
- p.on("open",()=>{if(seq!==attempt)return;const c=p.connect(prefix+code,{reliable:true});conn=c;
- c.on("open",()=>{if(seq===attempt)c.send({type:"join",...identity})});
- c.on("data",msg=>{if(seq!==attempt||!msg)return;if(msg.type==="reject"){joined=false;const reason=msg.reason||"Beitritt abgelehnt";cleanup();view("join");txt("joinError",reason);return}if(msg.type!=="state"||!msg.me)return;
- clearTimeout(deadline);received=true;joined=true;saveSession();const u=new URL(location.href);u.searchParams.set("room",code);history.replaceState(null,"",u);badge("Verbunden ✅");$("joinSubmit").disabled=false;txt("joinSubmit","Mitspielen 🎄");renderGuest(msg);});
- c.on("close",()=>fail("Verbindung zum Quizmaster getrennt"));c.on("error",()=>fail("Verbindungsfehler"));
- });
- p.on("error",err=>fail(err.type==="peer-unavailable"?"Raum nicht gefunden. Prüfe den Raumcode.":"Verbindungsfehler. Prüfe das Internet."));
- p.on("disconnected",()=>{if(seq===attempt&&!p.destroyed)try{p.reconnect()}catch(e){if(!received)fail("Signalserver nicht erreichbar")}});
+  if(role!=="guest") return;
+  const seq=++attempt;
+  clearTimeout(retry);
+  clearTimeout(deadline);
+  stopNetwork();
+  const old=peer;
+  peer=null;
+  conn=null;
+  if(old) old.destroy();
+  $("joinSubmit").disabled=true;
+  txt("joinSubmit","Verbinde…");
+  txt("joinError","");
+  badge(reconnect?"Verbinde neu…":"Verbinde…");
+  const u=new URL(location.href);
+  const sameRoom=u.searchParams.get("room")?.toUpperCase()===code;
+  const pin=sameRoom && typeof QuizRelay!=="undefined" && window.nacl && window.Paho && QuizRelay.keyOK(u.hash.slice(1)) ? u.hash.slice(1):null;
+  let directStarted=false, relayStarted=false, subscribed=false, answered=false;
+  let noPeer=false;
+  const active=()=>seq===attempt;
+  function fail(message){
+    if(!active())return;
+    ++attempt;
+    clearTimeout(deadline);
+    stopNetwork();
+    const previous=peer;
+    peer=null;
+    conn=null;
+    if(previous)previous.destroy();
+    badge("Nicht verbunden");
+    if(joined){
+      toast("Verbindung unterbrochen. Neuer Versuch…");
+      retry=setTimeout(()=>connectGuest(true),2500);
+    }else{
+      view("join");
+      txt("joinError",message);
+      $("joinSubmit").disabled=false;
+      txt("joinSubmit","Mitspielen 🎄");
+    }
+  }
+  function attach(c){
+    if(!active() || conn){c.close();return;}
+    conn=c;
+    clearTimeout(guestTimer);
+    clearTimeout(relayTimer);
+    c.on("close",()=>{if(active() && conn===c)fail("Verbindung zum Quizmaster getrennt.")});
+    c.on("error",()=>{if(active() && conn===c)fail("Verbindungsfehler beim Beitritt.")});
+    c.on("data",msg=>{
+      if(!active() || conn!==c || !msg)return;
+      if(msg.type==="reject"){
+        cleanup();
+        view("join");
+        txt("joinError",msg.reason || "Beitritt abgelehnt");
+        return;
+      }
+      if(msg.type!=="state" || !msg.me)return;
+      if(!answered){
+        answered=true;
+        clearTimeout(deadline);
+        joined=true;
+        saveSession();
+        u.searchParams.set("room",code);
+        history.replaceState(null,"",u);
+        badge(c.relay?"Verbunden · Vermittlung":"Verbunden · direkt");
+        $("joinSubmit").disabled=false;
+        txt("joinSubmit","Mitspielen 🎄");
+      }
+      renderGuest(msg);
+    });
+    c.send({type:"join",...identity});
+    if(c.relay){
+      const unused=peer;
+      peer=null;
+      unused?.destroy();
+    }else{
+      relay?.stop();
+      relay=null;
+    }
+  }
+  function direct(){
+    if(!active() || directStarted || conn || !window.Peer)return;
+    directStarted=true;
+    let p;
+    // Explicit, unique IDs avoid an extra HTTP request for an anonymous Peer ID.
+    try {p=new Peer("wq-guest-"+uuid(),{debug:0});}catch{return;}
+    peer=p;
+    p.on("open",()=>{
+      if(!active() || peer!==p || conn)return;
+      const c=p.connect(prefix+code,{reliable:true,serialization:"json"});
+      c.on("open",()=>attach(c));
+      c.on("error",()=>{if(active()&&!conn)startRelay()});
+    });
+    p.on("error",err=>{
+      if(!active() || peer!==p || conn)return;
+      if(err.type==="peer-unavailable")noPeer=true;
+      startRelay();
+    });
+  }
+  function startRelay(){
+    if(!active() || relayStarted || conn)return;
+    relayStarted=true;
+    if (!window.nacl || !window.Paho || typeof QuizRelay==="undefined") return direct();
+    let tries=0;
+    function next(){
+      if(!active() || conn || tries>=3)return;
+      clearTimeout(relayTimer);
+      relay?.stop();
+      const server=tries++%2;
+      keys=QuizRelay.createKeys();
+      relayTimer=setTimeout(next,6500);
+      try {
+        relay=QuizRelay.connect({room:code,keys,host:false,server,pin,
+          ready(){subscribed=true;},
+          incoming:attach,
+          failed(){
+            if(!active() || conn)return;
+            clearTimeout(relayTimer);
+            direct();
+            relayTimer=setTimeout(next,350);
+          }
+        });
+      } catch {direct();}
+    }
+    next();
+  }
+  deadline=setTimeout(()=>{
+    fail(conn ? "Der Spielraum antwortet nicht. Bitte den Quizmaster im Vordergrund lassen." :
+      subscribed && noPeer ? "Kein aktiver Raum mit diesem Code. Scanne den aktuellen QR-Code des Quizmasters." :
+      subscribed ? "Keine Antwort vom Quizmaster. Öffne das Quiz auf beiden Geräten neu und scanne den neuen QR-Code." :
+      "Verbindungsdienst nicht erreichbar. Probiere einen anderen Internetzugang oder öffne den Link direkt in Chrome oder Safari.");
+  },21000);
+  startRelay();
+  guestTimer=setTimeout(direct,2300);
 }
 let guestState=null,guestUntil=0;
 function renderGuest(s){
- guestState=s;guestUntil=Date.now()+s.remaining*1000;
+ if(s!==guestState)guestUntil=Date.now()+s.remaining*1000;guestState=s;
  if(answerPending!==null&&(s.index!==answerPending.index||s.me.answered||s.phase!=="question"))answerPending=null;
  if(s.phase==="lobby"){view("waiting");txt("welcome","Willkommen, "+s.me.name+"!");txt("waitingCount",s.count+" Spieler in der Lobby");return}
  if(s.phase==="finished"){renderResults(s.ranking);return}
