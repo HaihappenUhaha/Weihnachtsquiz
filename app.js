@@ -11,7 +11,7 @@ function badge(s){txt("status",s);show("status",!!s);txt("roomBadge",demo?"🧪 
 function roomCode(){const c="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";return Array.from(crypto.getRandomValues(new Uint8Array(4)),x=>c[x%c.length]).join("")}
 function urlForRoom(){const u=new URL(location.href);u.search="";u.hash="";u.searchParams.set("room",code);if(keys)u.hash=keys.pub;return u.href}
 function makeDeck(){return QUESTIONS.map(([category,question,options,correct,explanation])=>{const order=[0,1,2,3];for(let i=3;i>0;i--){const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1);[order[i],order[j]]=[order[j],order[i]]}return {category,question,options:order.map(i=>options[i]),correct:order.indexOf(correct),explanation}})}
-function player(name,id,bot=false){return {id,name,bot,connected:true,score:0,correctCount:0,answerIndex:-1,choice:null,points:0}}
+function player(name,id,bot=false){return {id,name,bot,connected:true,score:0,correctCount:0,correctMs:0,choiceMs:0,answerIndex:-1,choice:null,points:0}}
 function cleanup(){
   attempt++;stopNetwork();clearTimeout(retry);clearTimeout(deadline);botTimers.forEach(clearTimeout);botTimers=[];role=null;joined=false;answerPending=null;const old=peer;peer=null;conn=null;connections.clear();if(old)old.destroy();players.clear();demo=false;code="";identity=null;state={phase:"lobby",index:0};if(wake){wake.release().catch(()=>{});wake=null}try{sessionStorage.removeItem("xmasquiz_session_v1")}catch(e){}history.replaceState(null,"",location.pathname);badge("");$("create").disabled=false;txt("create","Quizmaster starten");$("joinSubmit").disabled=false;txt("joinSubmit","Mitspielen 🎄");view("home");
 }
@@ -144,7 +144,7 @@ function snapshot(id){
  question:q?{category:q.category,question:q.question,options:q.options,...(revealed?{correct:q.correct,explanation:q.explanation}:{} )}:null,
  me:p?{name:p.name,score:p.score,correctCount:p.correctCount,request:p.request,answered:p.answerIndex===state.index,choice:p.answerIndex===state.index?p.choice:null,points:revealed&&p.answerIndex===state.index?p.points:0}:null,
  votes:revealed?q.options.map((_,i)=>[...players.values()].filter(p=>p.answerIndex===state.index&&p.choice===i).length):null,
- ranking:state.phase==="finished"||checkpoint(state)?ranking().map(x=>({name:x.name,score:x.score,correctCount:x.correctCount,me:x.id===id})):null};
+ ranking:state.phase==="finished"||checkpoint(state)?ranking().map(x=>({name:x.name,score:x.score,correctCount:x.correctCount,correctMs:x.correctMs,place:x.place,me:x.id===id})):null};
 }
 function publish(onlyId){
   if(role!=="host")return;
@@ -163,7 +163,7 @@ function acceptAnswer(id,index,choice,request=null){
   if(p.answerIndex!==index || p.choice!==choice){
     p.answerIndex=index;
     p.choice=choice;
-    p.bonus=Math.round(remaining()/30*50);
+    p.choiceMs=Math.max(0,Date.now()-state.started);
   }
   p.request=typeof request==="string" ? request.slice(0,64) : null;
   publish(id);
@@ -175,9 +175,12 @@ function closeRound(){
   // Only the last choice accepted by the host counts, once per round.
   for(const p of players.values()){
     const right=p.answerIndex===state.index && p.choice===deck[state.index].correct;
-    p.points=right ? 100+p.bonus : 0;
+    p.points=right ? 100 : 0;
     p.score+=p.points;
-    if(right) p.correctCount++;
+    if(right){
+      p.correctCount++;
+      p.correctMs+=p.choiceMs;
+    }
   }
   publish();
 }
@@ -195,7 +198,15 @@ function showStandings(s,list){
 }
 function remove(id){const c=connections.get(id);connections.delete(id);players.delete(id);if(c&&c.open){try{c.send({type:"reject",reason:"Du wurdest aus dem Raum entfernt."})}catch(e){}setTimeout(()=>c.close(),300)}publish()}
 function chips(container,game=false){const el=$(container);el.replaceChildren();if(!players.size){const p=document.createElement("p");p.textContent="Noch keine Spieler. Lass deine Gäste den QR-Code scannen!";el.append(p)}for(const p of players.values()){const line=document.createElement("div");line.className="player";const label=document.createElement("span");label.textContent=(game&&p.answerIndex===state.index?"✅ ":!p.connected?"🔴 ":p.bot?"🤖 ":"🎄 ")+p.name;line.append(label);if(!(demo&&p.id==="demo-me")){const b=document.createElement("button");b.className="remove";b.textContent="×";b.title=p.name+" entfernen";b.setAttribute("aria-label",b.title);b.onclick=()=>remove(p.id);line.append(b)}el.append(line)}}
-function ranking(){return [...players.values()].sort((a,b)=>b.score-a.score||b.correctCount-a.correctCount)}
+function ranking(){
+  const list=[...players.values()].sort((a,b)=>b.score-a.score || a.correctMs-b.correctMs);
+  let place=0;
+  return list.map((p,i)=>{
+    const prev=list[i-1];
+    if(!prev || p.score!==prev.score || p.correctMs!==prev.correctMs) place=i+1;
+    return {...p,place};
+  });
+}
 function renderHost(){
  if(role!=="host")return;
  if(state.phase==="lobby"){view("lobby");txt("count",players.size+" Spieler");chips("players");$("start").disabled=![...players.values()].some(p=>p.connected);return}
@@ -400,14 +411,42 @@ function tick(){
 }
 setInterval(tick,200);
 function renderResults(list){
- view("results");const me=list.findIndex(p=>p.me);show("personal",me>=0);if(me>=0)txt("personal","Dein Ergebnis: Platz "+(me+1)+" · "+list[me].score+" Punkte");
+ view("results");const me=list.findIndex(p=>p.me);show("personal",me>=0);if(me>=0)txt("personal","Dein Ergebnis: Platz "+(list[me].place??me+1)+" · "+list[me].score+" Punkte");
  const pod=$("podium"),rank=$("ranking");pod.replaceChildren();rank.replaceChildren();
- for(const i of [1,0,2]){const p=list[i];if(!p)continue;const c=document.createElement("article");c.className="card"+(i===0?" winner":"");const h=document.createElement("h2");h.textContent=["🥇","🥈","🥉"][i]+" "+p.name;const v=document.createElement("strong");v.textContent=p.score+" Punkte";c.append(h,v);pod.append(c)}
+ for(const place of [2,1,3]){
+   const group=list.filter((p,i)=>(p.place??i+1)===place);
+   if(!group.length)continue;
+   const c=document.createElement("article");
+   c.className="card"+(place===1?" winner":"");
+   for(const p of group){
+     const h=document.createElement("h2");
+     h.textContent=["🥇","🥈","🥉"][place-1]+" "+p.name;
+     c.append(h);
+   }
+   const v=document.createElement("strong");
+   v.textContent=group[0].score+" Punkte";
+   c.append(v);
+   pod.append(c);
+ }
  renderRows(rank,list,QUESTIONS.length);
 }
 function renderRows(rank,list,total){
  rank.replaceChildren();
- list.forEach((p,i)=>{const row=document.createElement("div");row.className="rankrow";const a=document.createElement("span");a.textContent=(i+1)+". "+p.name+(p.me?" (Du)":"")+" · "+p.correctCount+"/"+total+" richtig";const b=document.createElement("strong");b.textContent=p.score+" Pkt.";row.append(a,b);rank.append(row)})
+ list.forEach((p,i)=>{
+   const row=document.createElement("div");
+   row.className="rankrow";
+   const a=document.createElement("span");
+   a.textContent=(p.place??i+1)+". "+p.name+(p.me?" (Du)":"")+" · "+p.correctCount+"/"+total+" richtig";
+   if(p.correctMs!=null && (list[i-1]?.score===p.score || list[i+1]?.score===p.score)){
+     const time=document.createElement("small");
+     time.textContent=" · "+(p.correctMs/1000).toFixed(3).replace(".",",")+" s";
+     a.append(time);
+   }
+   const b=document.createElement("strong");
+   b.textContent=p.score+" Pkt.";
+   row.append(a,b);
+   rank.append(row);
+ });
 }
 (function init(){
  const c=new URLSearchParams(location.search).get("room");if(c&&/^[a-z0-9]{4}$/i.test(c)){code=c.toUpperCase();$("code").value=code;view("join");const old=readSession();if(old?.code===code&&old.identity?.id&&old.identity?.name){identity=old.identity;$("name").value=identity.name;role="guest";joined=false;connectGuest(false)}else $("name").focus()}

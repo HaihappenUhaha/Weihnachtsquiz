@@ -85,19 +85,19 @@ const QUESTIONS = [
   ],
   [
     "Mythen & Popkultur",
-    "Für welchen Feiertag wurde das weltberühmte Weihnachtslied „Jingle Bells“ ursprünglich geschrieben?",
+    "Wo hatte Rudolph, das Rentier mit der roten Nase, 1939 seinen ersten Auftritt?",
     [
-      "Silvester",
-      "Thanksgiving",
-      "Ostern",
-      "Valentinstag"
+      "In einem Kinofilm",
+      "In einer Radiosendung",
+      "In einem kostenlosen Kinderbuch einer Kaufhauskette",
+      "In einem Zeitungscomic"
     ],
-    1,
-    "Es entstand 1857 für Thanksgiving. Das Wort „Weihnachten“ kommt im gesamten englischen Liedtext nicht ein einziges Mal vor!"
+    2,
+    "Der Werbetexter Robert L. May erfand Rudolph für die US-Kaufhauskette Montgomery Ward. Sie verschenkte das Geschichtenheft zu Weihnachten an Kinder."
   ],
   [
     "Mythen & Popkultur",
-    "Welches Weihnachtslied war das allererste Musikstück, das jemals im Weltraum gespielt wurde?",
+    "Welches Weihnachtslied spielten zwei US-Astronauten 1965 im All auf einer Mundharmonika und mit Glöckchen?",
     [
       "Stille Nacht",
       "Jingle Bells",
@@ -105,7 +105,7 @@ const QUESTIONS = [
       "Last Christmas"
     ],
     1,
-    "1965 schmuggelten die Astronauten Wally Schirra und Tom Stafford eine winzige Mundharmonika und Glöckchen an Bord von Gemini 6, meldeten per Funk ein „UFO“ und spielten dann live Jingle Bells."
+    "Wally Schirra und Tom Stafford meldeten der Bodenstation zum Spaß ein UFO und spielten dann „Jingle Bells“. Gesungen hatten im All schon 1962 zwei sowjetische Kosmonauten."
   ],
   [
     "Mythen & Popkultur",
@@ -117,7 +117,7 @@ const QUESTIONS = [
       "Ja, vorher war er immer ein Elf"
     ],
     1,
-    "Santa Claus trug bereits im 19. Jahrhundert auf Postkarten und in Magazinen Rot-Weiß. Coca-Cola hat diesen Look ab 1931 nur so massiv beworben, dass alle anderen Farbvarianten (Grün, Braun) verschwanden."
+    "Schon im 19. Jahrhundert gab es Darstellungen des Weihnachtsmanns in Rot und Weiß. Die Werbekampagnen von Coca-Cola machten diese Farbgebung ab 1931 noch bekannter."
   ],
   [
     "Mythen & Popkultur",
@@ -133,15 +133,15 @@ const QUESTIONS = [
   ],
   [
     "Mythen & Popkultur",
-    "In den USA gilt es als „alte deutsche Tradition“, eine gläserne Essiggurke (Christmas Pickle) im Baum zu verstecken. Woher stammt der Brauch wirklich?",
+    "Welche Fast-Food-Kette machte frittiertes Hähnchen in Japan in den 1970er-Jahren als Weihnachtsessen populär?",
     [
-      "Aus dem Schwarzwald um 1600",
-      "Vermutlich aus einer US-Marketingabteilung im 19. Jahrhundert",
-      "Aus dem Spreewald",
-      "Vom bayerischen Königshof"
+      "Burger King",
+      "Pizza Hut",
+      "McDonald’s",
+      "Kentucky Fried Chicken (KFC)"
     ],
-    1,
-    "Über 90 % der Deutschen haben noch nie davon gehört – wahrscheinlich erfand die Kaufhauskette Woolworth die Geschichte, um importierten Glas-Christbaumschmuck aus Thüringen besser zu verkaufen."
+    3,
+    "In den 1970er-Jahren warb KFC in Japan mit „Kentucky for Christmas“. Seitdem gehört für viele Familien dort knuspriges Hähnchen zum Weihnachtsfest."
   ],
   [
     "Mythen & Popkultur",
@@ -157,7 +157,7 @@ const QUESTIONS = [
   ],
   [
     "Kuriose Geschichte",
-    "In welchem europäischen Land war das Feiern von Weihnachten zwischen 1647 und 1660 streng verboten?",
+    "In welchem dieser Länder schaffte das Parlament 1647 Weihnachten als offiziellen Feiertag ab, bis 1660 die Monarchie zurückkehrte?",
     [
       "Frankreich",
       "England",
@@ -165,7 +165,7 @@ const QUESTIONS = [
       "Spanien"
     ],
     1,
-    "Unter Oliver Cromwell galten Weihnachtsfeiern als unmoralisch – Soldaten patrouillierten sogar durch die Straßen, um verbotene Weihnachtsbraten und Mince Pies zu beschlagnahmen."
+    "Das englische Parlament schaffte 1647 auch Ostern und Pfingsten als Feiertage ab. Oliver Cromwell war bei der Entscheidung gar nicht im Parlament anwesend."
   ],
   [
     "Kuriose Geschichte",
@@ -181,19 +181,19 @@ const QUESTIONS = [
   ],
   [
     "Kuriose Geschichte",
-    "Warum wurde „Stille Nacht, heilige Nacht“ bei der Uraufführung 1818 in Oberndorf nur auf einer Gitarre gespielt?",
+    "Welches Land schenkt London seit 1947 jedes Jahr den Weihnachtsbaum für den Trafalgar Square?",
     [
-      "Der Organist hatte verschlafen",
-      "Die Kirchenorgel war kaputt und unspielbar",
-      "Der Pfarrer mochte keine Orgeln",
-      "Die Orgel war noch gar nicht geliefert worden"
+      "Norwegen",
+      "Schweden",
+      "Kanada",
+      "Finnland"
     ],
-    1,
-    "Hartnäckig hält sich die Legende, hungrige Mäuse hätten den Blasebalg zerfressen – historisch war die Orgel aber vor allem durch Hochwasser und Rost marode."
+    0,
+    "Die Fichte aus den Wäldern rund um Oslo ist ein Dankeschön für die britische Unterstützung Norwegens im Zweiten Weltkrieg."
   ],
   [
     "Kuriose Geschichte",
-    "Woraus wurden im 19. Jahrhundert in Deutschland die allerersten künstlichen Weihnachtsbäume hergestellt?",
+    "Woraus bestanden die „Nadeln“ einiger der ersten künstlichen Weihnachtsbäume, die im 19. Jahrhundert in Deutschland hergestellt wurden?",
     [
       "Aus bemaltem Blech",
       "Aus grün gefärbten Gänsefedern",
@@ -201,19 +201,19 @@ const QUESTIONS = [
       "Aus grüner Schafwolle"
     ],
     1,
-    "Grün gefärbte Gänsefedern wurden auf Drahtäste geklebt – erfunden wurden diese Federbäume tatsächlich schon im 19. Jahrhundert als Reaktion auf die damalige Abholzung der Wälder."
+    "Für diese sogenannten Federbäume färbte man Gänsefedern grün und befestigte sie an Zweigen aus Draht."
   ],
   [
     "Kuriose Geschichte",
-    "Woraus bestand echtes Lametta ursprünglich, als es 1878 in Nürnberg erfunden wurde?",
+    "Welches Edelmetall wurde für frühes Lametta in hauchdünne Streifen geschnitten?",
     [
-      "Aus dünner Plastikfolie",
-      "Aus einer Zinn-Blei-Legierung (Stanniol)",
-      "Aus gesponnenem Zucker",
-      "Aus gefärbtem Pferdehaar"
+      "Platin",
+      "Palladium",
+      "Silber",
+      "Rhodium"
     ],
-    1,
-    "Weil es schwer und wertvoll war, wurde es nach dem Fest vorsichtig abgenommen, glattgebügelt und im nächsten Jahr wieder aufgehängt."
+    2,
+    "Die silbernen Streifen sollten wie Eiszapfen am Baum glänzen. Später verwendete man auch günstigere Materialien wie Stanniol."
   ],
   [
     "Kuriose Geschichte",
@@ -229,27 +229,27 @@ const QUESTIONS = [
   ],
   [
     "Wissenschaft & Natur",
-    "Welches Geschlecht haben die Rentiere vor dem Schlitten des Weihnachtsmanns biologisch gesehen fast sicher?",
+    "Was ist bei Rentieren im Vergleich zu den meisten anderen Hirscharten ungewöhnlich?",
     [
-      "Alle männlich",
-      "Weiblich (oder kastrierte Männchen)",
-      "Halb männlich, halb weiblich",
-      "Rentiere haben gar kein Geweih"
+      "Ihr Geweih besteht aus Horn",
+      "Auch die Weibchen können ein Geweih tragen",
+      "Sie behalten dasselbe Geweih ihr ganzes Leben",
+      "Nur die Weibchen tragen ein Geweih"
     ],
     1,
-    "Männliche Rentiere werfen ihr Geweih bereits im Spätherbst ab – an Weihnachten tragen nur noch die Weibchen ein Geweih. „Rudolf“ müsste also eigentlich „Rudolfine“ heißen!"
+    "Viele ausgewachsene Männchen werfen ihr Geweih vor Weihnachten ab. Weibchen und junge Männchen können es bis ins Frühjahr behalten. Wer den Schlitten zieht, bleibt also offen."
   ],
   [
     "Wissenschaft & Natur",
-    "In der schwedischen Stadt Gävle wird jedes Jahr ein 13 Meter hoher Stroh-Weihnachtsbock aufgestellt. Was passiert mit ihm in mehr als der Hälfte aller Jahre?",
+    "Was geschah zwischen 1966 und 2025 in rund der Hälfte der Jahre mit dem berühmten Weihnachtsbock aus Stroh in Gävle in Schweden?",
     [
-      "Er wird von Stürmen ins Meer geweht",
-      "Er wird illegal angezündet und brennt ab",
-      "Er wird heimlich über Nacht gestohlen",
-      "Er wird von Elchen angeknabbert"
+      "Er wurde von einem Sturm ins Meer geweht",
+      "Er wurde über Nacht gestohlen",
+      "Er wurde von Elchen aufgefressen",
+      "Er wurde angezündet und brannte ab"
     ],
-    1,
-    "Seit 1966 überlebte er trotz Kameras, Wachen und Brandschutzmittel kaum die Hälfte der Jahre – einmal schoss ihn sogar ein als Weihnachtsmann verkleideter Bogenschütze mit einem Brandpfeil in Brand."
+    3,
+    "Die Chronik von Gävle verzeichnet in 30 der 60 Jahre Brände. 1992 brannte sogar der Ersatzbock noch vor Weihnachten ab."
   ],
   [
     "Wissenschaft & Natur",
